@@ -1,17 +1,15 @@
-//import com.modrinth.minotaur.ModrinthExtension
-
+import groovy.json.JsonOutput
 import org.apache.tools.ant.filters.ReplaceTokens
+import java.security.MessageDigest
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.stream.Collectors
 import java.nio.charset.StandardCharsets
 
-
 def taskGroup = "lwjgl3ify"
 
 def newJavaToolchainSpec = {
-    it.vendor = JvmVendorSpec.AZUL
     it.languageVersion = JavaLanguageVersion.of(17)
 }
 
@@ -27,13 +25,14 @@ def addOpens = [
     "java.base/java.nio.charset=ALL-UNNAMED",
     "java.base/java.nio.file=ALL-UNNAMED",
     "java.base/java.nio=ALL-UNNAMED",
+    "java.base/java.security=ALL-UNNAMED",
     "java.base/java.text=ALL-UNNAMED",
     "java.base/java.time.chrono=ALL-UNNAMED",
     "java.base/java.time.format=ALL-UNNAMED",
     "java.base/java.time.temporal=ALL-UNNAMED",
     "java.base/java.time.zone=ALL-UNNAMED",
     "java.base/java.time=ALL-UNNAMED",
-    "java.base/java.util.concurrent.atomics=ALL-UNNAMED",
+    "java.base/java.util.concurrent.atomic=ALL-UNNAMED",
     "java.base/java.util.concurrent.locks=ALL-UNNAMED",
     "java.base/java.util.jar=ALL-UNNAMED",
     "java.base/java.util.zip=ALL-UNNAMED",
@@ -53,7 +52,9 @@ def addOpens = [
 
 def extraJavaArgs = [
     "-Dfile.encoding=UTF-8",
-    "-Djava.system.class.loader=com.gtnewhorizons.retrofuturabootstrap.RfbSystemClassLoader"
+    "-Djava.system.class.loader=com.gtnewhorizons.retrofuturabootstrap.RfbSystemClassLoader",
+    "--enable-native-access=ALL-UNNAMED",
+    "--sun-misc-unsafe-memory-access=allow"
 ]
 for (openSpec in addOpens) {
     extraJavaArgs += ["--add-opens", openSpec]
@@ -63,9 +64,9 @@ minecraft {
     injectedTags.put("RECOMMENDED_JAVA_ARGS", extraJavaArgs.stream().collect(Collectors.joining("\t")))
 }
 
-Configuration forgePatchesEmbeddedRecompile;
-Configuration forgePatchesEmbedded;
-Configuration versionJsonElements;
+Configuration forgePatchesEmbeddedRecompile
+Configuration forgePatchesEmbedded
+Configuration versionJsonElements
 
 configurations {
     forgePatchesEmbeddedRecompile = create("forgePatchesEmbeddedRecompile") {
@@ -87,9 +88,9 @@ configurations {
     shadowImplementation
 }
 
-SourceSet hotswapSet;
-SourceSet relauncherStubSet;
-SourceSet forgePatchesSrc;
+SourceSet hotswapSet
+SourceSet relauncherStubSet
+SourceSet forgePatchesSrc
 
 sourceSets {
     create("util")
@@ -122,7 +123,7 @@ tasks.named(relauncherStubSet.compileJavaTaskName).configure {
 
 tasks.createMcLauncherFiles {
     // Override main class
-    replacementTokens.put("@@BOUNCERCLIENT@@", "com.gtnewhorizons.retrofuturabootstrap.Main")
+    replacementTokens.put("@@BOUNCERCLIENT@@", "com.gtnewhorizons.retrofuturabootstrap.MainStartOnFirstThread")
     replacementTokens.put("@@BOUNCERSERVER@@", "com.gtnewhorizons.retrofuturabootstrap.Main")
 }
 
@@ -133,7 +134,6 @@ def forgePatchesJar = tasks.register('forgePatchesJar', Jar) {
     reproducibleFileOrder = true
     preserveFileTimestamps = false
     duplicatesStrategy = "EXCLUDE"
-    // Bootleg shadow jar
     forgePatchesEmbedded.resolve().forEach { dep ->
         from(zipTree(dep)) {
             filesMatching("META-INF/*") {
@@ -142,7 +142,7 @@ def forgePatchesJar = tasks.register('forgePatchesJar', Jar) {
             exclude 'META-INF/services/javax.script.ScriptEngineFactory'
         }
     }
-        from(resources.text.fromString("org.openjdk.nashorn.api.scripting.NashornScriptEngineFactory\norg.mvel2.jsr223.MvelScriptEngineFactory").asFile(StandardCharsets.UTF_8.name())) {
+    from(project.file("src/forgePatches/ScriptEngineServices.txt")) {
         rename { return "META-INF/services/javax.script.ScriptEngineFactory" }
     }
     exclude("module-info.class")
@@ -150,12 +150,15 @@ def forgePatchesJar = tasks.register('forgePatchesJar', Jar) {
     exclude("log4j2.xml")
     from(sourceSets.main.output.classesDirs) {
         include("me/eigenraven/lwjgl3ify/rfb/entry/ServerMain.class")
+        include("me/eigenraven/lwjgl3ify/redirects/FinalFieldHelper*.class")
     }
     from(relauncherStubSet.output)
     from(forgePatchesSrc.output)
-    inputs.property("version", project.version.toString())
-    from(resources.text.fromString(project.version.toString()).asFile()) {
-        rename {"META-INF/lwjgl3ify-forgePatches-version.txt"}
+    def versionString = project.version.toString()
+    inputs.property("version", versionString)
+    from("src/forgePatches/lwjgl3ify-forgePatches-version.txt") {
+        expand(["version": versionString])
+        rename { "META-INF/lwjgl3ify-forgePatches-version.txt" }
     }
 
     archiveClassifier.set("forgePatches")
@@ -186,36 +189,108 @@ def forgePatchesJar = tasks.register('forgePatchesJar', Jar) {
         attributes(
             [
                 "Class-Path": libraryList.stream().collect(Collectors.joining(" ")),
-                "Add-Opens": addOpens.stream().map{ it.split("=")[0]}.collect(Collectors.joining(" ")),
+                "Add-Opens": addOpens.stream().map { it.split("=")[0] }.collect(Collectors.joining(" ")),
                 "Main-Class": "me.eigenraven.lwjgl3ify.rfb.entry.ServerMain"
             ]
         )
+        attributes(
+            ["Implementation-Version": "9.10.1"],
+            "org/objectweb/asm/"
+        )
+    }
+}
+
+def lwjgl3LibsJsonFile = layout.buildDirectory.file("lwjgl3-libs.json").get().asFile
+
+def makeLwjgl3Json = tasks.register("makeLwjgl3Json") {
+    group = taskGroup
+    description = "Generates LWJGL3 library download entries for Prism Launcher"
+    outputs.file(lwjgl3LibsJsonFile)
+    doLast {
+        def lwjglVer = project.ext.lwjgl3ifyLwjglVersion.toString()
+        def platformOsRules = [
+            "windows"      : ["windows"],
+            "windows-arm64": ["windows", "windows-arm64"],
+            "linux"        : ["linux"],
+            "linux-arm64"  : ["linux-arm64"],
+            "macos"        : ["osx"],
+            "macos-arm64"  : ["osx", "osx-arm64"]
+        ]
+        def sha1 = MessageDigest.getInstance("SHA-1")
+        def entries = []
+        def interlude = "-${lwjglVer}"
+        configurations.allOfLwjgl3.resolve().sort { it.name }.each { file ->
+            def fn = file.name
+            def idx = fn.indexOf(interlude)
+            if (idx < 0) return
+            def artifact = fn.substring(0, idx)
+            def classifier = fn.substring(idx + interlude.length()).replaceFirst(/^-/, "").replaceFirst(/\.jar$/, "")
+            def dashClassifier = classifier.isEmpty() ? "" : "-${classifier}"
+            def gav = "org.lwjgl:${artifact}${dashClassifier}:${lwjglVer}"
+            def url = "https://repo1.maven.org/maven2/org/lwjgl/${artifact}/${lwjglVer}/${artifact}-${lwjglVer}${dashClassifier}.jar"
+            def hash = sha1.digest(file.bytes).encodeHex().toString()
+            def obj = [
+                downloads: [
+                    artifact: [
+                        sha1: hash,
+                        size: file.length(),
+                        url : url
+                    ]
+                ],
+                name     : gav
+            ]
+            if (!classifier.isEmpty()) {
+                def platKey = classifier.replaceFirst(/^natives-/, "")
+                def osList = platformOsRules[platKey]
+                if (osList != null) {
+                    obj.rules = osList.collect { osName ->
+                        [action: "allow", os: [name: osName]]
+                    }
+                }
+            }
+            entries.add(obj)
+        }
+        entries.sort { it.name }
+        lwjgl3LibsJsonFile.parentFile.mkdirs()
+        def rendered = entries.collect { JsonOutput.prettyPrint(JsonOutput.toJson(it)) }.join(",\n")
+        lwjgl3LibsJsonFile.setText(rendered, "UTF-8")
     }
 }
 
 def mmcInstanceFilesZip = tasks.register("mmcInstanceFiles", Zip) {
     group = taskGroup
-    description = "Packages the MultiMC patches"
-    dependsOn(forgePatchesJar)
+    description = "Packages the MultiMC/Prism patches"
+    dependsOn(forgePatchesJar, makeLwjgl3Json)
     archiveClassifier.set("multimc")
     from(project.file("prism-libraries/"))
     from(forgePatchesJar) {
         into("libraries/")
     }
     exclude("META-INF", "META-INF/**")
+    doFirst {
+        // Ensure lwjgl3LibsJsonFile exists before expansion
+    }
     filesMatching(
         [
             "mmc-pack.json",
             "patches/me.eigenraven.lwjgl3ify.forgepatches.json",
-            "patches/me.eigenraven.lwjgl3ify.launchargs.json"
+            "patches/me.eigenraven.lwjgl3ify.launchargs.json",
+            "patches/org.lwjgl3.json"
         ]
     ) {
         expand(
             [
-                "version": project . version ,
-                "jvmArgs": extraJavaArgs.stream().map({ '"' + it + '"' }).collect(Collectors.joining(", "))
+                "version"           : project.version,
+                "lwjglVersion"      : project.ext.lwjgl3ifyLwjglVersion,
+                "lwjglDownloadsFile": lwjgl3LibsJsonFile.absolutePath.replace('\\', '/'),
+                "jvmArgs"           : extraJavaArgs.stream().map({ '"' + it + '"' }).collect(Collectors.joining(", "))
             ]
         )
+    }
+    filesMatching("patches/net.minecraft.json") {
+        filter { line ->
+            line.replace('${lwjglVersion}', project.ext.lwjgl3ifyLwjglVersion.toString())
+        }
     }
 }
 
@@ -224,6 +299,7 @@ def versionJsonPath = layout.buildDirectory.file("libs/version.json").get().asFi
 def versionJsonFile = tasks.register("versionJson") {
     group = taskGroup
     description = "Generates the vanilla launcher version.json file"
+    dependsOn(makeLwjgl3Json)
     inputs.file("launcher-metadata/version.json")
     inputs.property("version", project.version)
     inputs.property("jvmArgs", extraJavaArgs)
@@ -235,9 +311,9 @@ def versionJsonFile = tasks.register("versionJson") {
             into(versionJsonPath.parentFile)
             filter(
                 ["tokens": [
-                    "version": project.version,
+                    "version": project.version.toString(),
                     "jvmArgs": extraJavaArgs.stream().map({ '"' + it + '"' }).collect(Collectors.joining(", ")),
-                    "time": DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX")
+                    "time"   : DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX")
                         .format(OffsetDateTime.now(ZoneOffset.UTC))
                 ]],
                 ReplaceTokens.class
@@ -250,7 +326,6 @@ tasks.shadowJar {
     dependsOn(forgePatchesJar, versionJsonFile)
 
     from(hotswapSet.output)
-    // Use .zip because shadow unpacks .jar archives into the parent jar
     from(forgePatchesJar) {
         rename { "me/eigenraven/lwjgl3ify/relauncher/forgePatches.zip" }
     }
@@ -258,7 +333,7 @@ tasks.shadowJar {
         rename { "me/eigenraven/lwjgl3ify/relauncher/version.json" }
     }
 
-    relocate("kotlin", "logisticspipes.kotlin") // Lazy workaround to fix LP
+    relocate("kotlin", "logisticspipes.kotlin")
 }
 
 def versionJsonArtifact = artifacts.add("versionJsonElements", versionJsonPath) {
@@ -291,23 +366,16 @@ tasks.processResources {
 }
 
 afterEvaluate {
-    // Main buildscript sets up publishing and curseforge after addon.gradle is applied
     publishing.publications.named("maven", MavenPublication) {
         artifact(forgePatchesJar)
         artifact(mmcInstanceFilesZip)
         artifact(versionJsonArtifact)
     }
 
-    pluginManager.withPlugin("net.darkhax.curseforgegradle") {
-        tasks.curseforge {
-            dependsOn(forgePatchesJar)
-            def mainArtifact = uploadArtifacts[0]
-            mainArtifact.withAdditionalFile(forgePatchesJar.get().archiveFile.get().asFile)
-            mainArtifact.additionalArtifacts.forEach { additionalArtifact ->
-                additionalArtifact.changelogType = mainArtifact.changelogType
-                additionalArtifact.changelog = mainArtifact.changelog
-
-            }
+    // Override AZUL vendor constraint in build.gradle so locally installed Adoptium JDK 17 can be used directly
+    tasks.withType(JavaCompile).configureEach {
+        if (enableModernJavaSyntax.toBoolean() && !(it.name in ['compileMcLauncherJava', 'compilePatchedMcJava'])) {
+            javaCompiler.set(javaToolchains.compilerFor(newJavaToolchainSpec))
         }
     }
 }
@@ -317,14 +385,13 @@ runComparisonTool.configure {
         .filter { !it.name.contains("natives") && !it.path.contains("net.java.j") }
     def lwjgl3Zips = configurations.lwjgl3Classpath.resolve().stream().filter { !it.name.contains("natives") }
     def lwjgl2Args = lwjgl2Zips.map({ "--2:" + it }).collect(Collectors.toList())
-    def lwjgl3Args = lwjgl3Zips.map({ "--3:" + it }).collect(Collectors.toList());
+    def lwjgl3Args = lwjgl3Zips.map({ "--3:" + it }).collect(Collectors.toList())
     def allArgs = lwjgl2Args + lwjgl3Args + ["--M:" + tasks.jar.archiveFile.asFile.get().path]
     args(allArgs)
 }
 
 def veryNewJavaToolchainSpec = {
-    it.vendor = JvmVendorSpec.AZUL
-    it.languageVersion = JavaLanguageVersion.of(24)
+    it.languageVersion = JavaLanguageVersion.of(25)
 }
 
 def newJavaLauncher = javaToolchains.launcherFor(veryNewJavaToolchainSpec)
@@ -353,59 +420,13 @@ for (runTask in [tasks.runObfClient, tasks.runObfServer]) {
     }
 }
 
-def originalLaunchWrapperPath = project.layout.buildDirectory.file("launchwrapper-1.12.jar").get().asFile
-
-// Workaround because we can only import plugin classes in build.gradle
-def runWithRelauncher = tasks.register("runWithRelauncher", tasks.runClient.getClass(), tasks.runClient.getClass().getClassLoader().loadClass("com.gtnewhorizons.retrofuturagradle.util.Distribution").CLIENT, gradle)
-runWithRelauncher.configure {
-
-    setup(project)
-    group = "lwjgl3ify"
-    description = "Runs the deobfuscated client while triggering the relauncher"
-    dependsOn(
-        sourceSets.named("mcLauncher").map { it.classesTaskName },
-        tasks.downloadVanillaAssets,
-        tasks.packagePatchedMc,
-        tasks.reobfJar,
-        tasks.build,
-    )
-
-    username = minecraft.username
-    userUUID = minecraft.userUUID
-    lwjglVersion = 2
-
-    systemProperty("gradlestart.bouncerClient", "net.minecraft.launchwrapper.Launch")
-
-    classpath(tasks.packageMcLauncher)
-    classpath(tasks.packagePatchedMc)
-    classpath(originalLaunchWrapperPath)
-    classpath(configurations.patchedMinecraft)
-    classpath(tasks.reobfJar)
-    classpath(configurations.runtimeClasspath)
-    mainClass = "GradleStart"
-
-    doFirst {
-        download.run {
-            src("https://libraries.minecraft.net/net/minecraft/launchwrapper/1.12/launchwrapper-1.12.jar")
-            dest(originalLaunchWrapperPath)
-            overwrite(false)
-        }
-    }
-}
-
 tasks.runObfClient {
-    mainClass.set("com.gtnewhorizons.retrofuturabootstrap.Main")
+    mainClass.set("com.gtnewhorizons.retrofuturabootstrap.MainStartOnFirstThread")
 }
 
 tasks.runObfServer {
     tweakClasses.set([])
 }
-
-// Regular runClient/runServer tasks run in Java 17 in this project.
-//tasks.runClient17 { enabled = false }
-//tasks.runClient21 { enabled = false }
-//tasks.runServer17 { enabled = false }
-//tasks.runServer21 { enabled = false }
 
 tasks.jar {
     manifest.attributes.put("TweakClass", "me.eigenraven.lwjgl3ify.relauncher.Lwjgl3ifyRelauncherTweaker")
@@ -413,12 +434,4 @@ tasks.jar {
 
 tasks.shadowJar {
     manifest.attributes.put("TweakClass", "me.eigenraven.lwjgl3ify.relauncher.Lwjgl3ifyRelauncherTweaker")
-}
-
-pluginManager.withPlugin("com.modrinth.minotaur") {
-    def modrinth = project.extensions.findByName("modrinth")
-    modrinth.additionalFiles.add(forgePatchesJar)
-    tasks.named("modrinth") {
-        dependsOn(forgePatchesJar)
-    }
 }

@@ -1,12 +1,20 @@
 package me.eigenraven.lwjgl3ify.client;
 
+import java.util.Iterator;
+import java.util.concurrent.atomic.AtomicBoolean;
+
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.settings.KeyBinding;
+import net.minecraft.client.gui.GuiScreen;
+import net.minecraftforge.client.event.GuiOpenEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.client.event.ConfigChangedEvent;
+import net.minecraftforge.fml.common.ProgressManager;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.common.gameevent.TickEvent;
 
+import org.lwjgl.sdl.SDLVersion;
+import org.lwjgl.sdl.SDLVideo;
 import org.lwjglx.input.Keyboard;
 import org.lwjglx.opengl.Display;
 
@@ -17,7 +25,7 @@ import me.eigenraven.lwjgl3ify.core.Config;
 public class ClientProxy extends CommonProxy {
 
     static final String javaVersion;
-    static final String lwjglVersion = "LWJGL: " + org.lwjgl.Version.getVersion();
+    static final String lwjglVersion;
 
     static {
         String javaVersionRaw = "Java: " + System.getProperty("java.version");
@@ -25,6 +33,12 @@ public class ClientProxy extends CommonProxy {
             javaVersionRaw = javaVersionRaw.substring(0, 29) + "...";
         }
         javaVersion = javaVersionRaw;
+        final int sdlVer = SDLVersion.SDL_GetVersion();
+        final int sdlMajor = SDLVersion.SDL_VERSIONNUM_MAJOR(sdlVer);
+        final int sdlMinor = SDLVersion.SDL_VERSIONNUM_MINOR(sdlVer);
+        final int sdlMicro = SDLVersion.SDL_VERSIONNUM_MICRO(sdlVer);
+        lwjglVersion = String
+            .format("LWJGL: %s  SDL: %d.%d.%d", org.lwjgl.Version.getVersion(), sdlMajor, sdlMinor, sdlMicro);
     }
 
     @Override
@@ -42,20 +56,11 @@ public class ClientProxy extends CommonProxy {
     private static final class McKeybindHandler implements InputEvents.KeyboardListener {
 
         @Override
-        public void onKeyEvent(InputEvents.KeyEvent event) {
-            final Minecraft mc = Minecraft.getMinecraft();
-            if (mc == null) {
-                return;
-            }
-            if (mc.currentScreen != null) {
-                return;
-            }
-            if (event.lwjgl2KeyCode > Keyboard.KEY_NONE) {
-                KeyBinding.setKeyBindState(event.lwjgl2KeyCode, event.action != InputEvents.KeyAction.RELEASED);
-                if (event.action != InputEvents.KeyAction.RELEASED) {
-                    KeyBinding.onTick(event.lwjgl2KeyCode);
-                }
-            }
+        public void onKeyEvent(InputEvents.KeyEvent event) {}
+
+        @Override
+        public void onTextEvent(InputEvents.TextEvent event) {
+            TextFieldHandler.onTextInput(event);
         }
     }
 
@@ -64,38 +69,28 @@ public class ClientProxy extends CommonProxy {
     }
 
     @Override
-    public void registerF3Handler() {
-        MinecraftForge.EVENT_BUS.register(this);
+    public void registerEventHandler() {
+        // Already registered on MinecraftForge.EVENT_BUS in runCompatHooks
     }
 
     @SubscribeEvent
-    @SuppressWarnings("unused") // event handler
+    @SuppressWarnings("unused")
     public void onRenderGameOverlayTextEvent(RenderGameOverlayEvent.Text event) {
         if (Minecraft.getMinecraft().gameSettings.showDebugInfo
             && event.getType() == RenderGameOverlayEvent.ElementType.TEXT) {
             if (Config.SHOW_LWJGL_VERSION) {
                 event.getRight()
-                    .add(
-                        Math.min(
-                            3,
-                            event.getRight()
-                                .size()),
-                        lwjglVersion);
+                    .add(Math.min(3, event.getRight().size()), lwjglVersion);
             }
             if (Config.SHOW_JAVA_VERSION) {
                 event.getRight()
-                    .add(
-                        Math.min(
-                            3,
-                            event.getRight()
-                                .size()),
-                        javaVersion);
+                    .add(Math.min(3, event.getRight().size()), javaVersion);
             }
         }
     }
 
     @SubscribeEvent
-    @SuppressWarnings("unused") // event handler
+    @SuppressWarnings("unused")
     public void onConfigChange(final ConfigChangedEvent.OnConfigChangedEvent event) {
         if (!event.getModID()
             .equals("lwjgl3ify")) {
@@ -104,5 +99,66 @@ public class ClientProxy extends CommonProxy {
         Config.config.save();
         Config.reloadConfigObject();
         Display.lwjgl3ify$updateRawMouseMode(Config.INPUT_RAW_MOUSE);
+    }
+
+    private static final AtomicBoolean gameIsLoading = new AtomicBoolean(true);
+
+    @SubscribeEvent
+    @SuppressWarnings("unused")
+    public void onGuiChange(final GuiOpenEvent event) {
+        final GuiScreen oldScreen = Minecraft.getMinecraft().currentScreen;
+        final GuiScreen newScreen = event.getGui();
+        if (gameIsLoading.get()) {
+            gameIsLoading.set(false);
+            MainThreadExec.runOnMainThread(
+                () -> {
+                    final long window = Display.getWindow();
+                    if (window != 0L) {
+                        SDLVideo.SDL_SetWindowProgressState(window, SDLVideo.SDL_PROGRESS_STATE_NONE);
+                    }
+                });
+        }
+        if (oldScreen != newScreen) {
+            TextFieldHandler.resetTextInput();
+        }
+    }
+
+    @SubscribeEvent
+    @SuppressWarnings("unused")
+    public void onRenderTick(final TickEvent.RenderTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) {
+            TextFieldHandler.updateTextInputArea();
+        }
+    }
+
+    static float lastProgress = -1.0f;
+
+    @SuppressWarnings("deprecation")
+    public static void onProgressUpdate() {
+        if (!Config.WINDOW_LOADING_PROGRESS || !gameIsLoading.get()) {
+            return;
+        }
+        float newProgress = 0.0f;
+        float curUnit = 1.0f;
+        for (final Iterator<ProgressManager.ProgressBar> it = ProgressManager.barIterator(); it.hasNext();) {
+            final ProgressManager.ProgressBar bar = it.next();
+            final float barUnit = 1.0f / (bar.getSteps() + 1);
+            final float barProgress = (bar.getStep() + 1) * barUnit;
+            newProgress += curUnit * barProgress;
+            curUnit *= barUnit;
+        }
+        newProgress = Math.max(0.0f, Math.min(newProgress, 1.0f));
+        if (Math.abs(newProgress - lastProgress) < 0.01f) {
+            return;
+        }
+        final float finalNewProgress = newProgress;
+        MainThreadExec.runOnMainThread(() -> {
+            final long window = Display.getWindow();
+            if (window != 0L) {
+                SDLVideo.SDL_SetWindowProgressState(window, SDLVideo.SDL_PROGRESS_STATE_NORMAL);
+                SDLVideo.SDL_SetWindowProgressValue(window, finalNewProgress);
+            }
+        });
+        lastProgress = finalNewProgress;
     }
 }

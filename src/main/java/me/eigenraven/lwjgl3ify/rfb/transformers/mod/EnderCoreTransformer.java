@@ -27,26 +27,24 @@ public class EnderCoreTransformer implements RfbClassTransformer {
     }
 
     @Override
-    public void transformClass(@NotNull ExtensibleClassLoader classLoader, @NotNull Context context,
+    public boolean transformClassIfNeeded(@NotNull ExtensibleClassLoader classLoader, @NotNull Context context,
         @Nullable Manifest manifest, @NotNull String className, @NotNull ClassNodeHandle classNode) {
         ClassNode node = classNode.getNode();
+        boolean modified = false;
         if (node != null) {
-            // EnderCore's transformer visits a method on a ClassWriter before calling visit on it.
-            // Modern ASM does not like this, so we need to patch their transformer.
-
             InsnList newInsns = new InsnList();
-            newInsns.add(new InsnNode(Opcodes.DUP)); // dup the ClassWriter since it was just constructed
-            newInsns.add(new VarInsnNode(Opcodes.ALOAD, 5)); // grab the ClassReader
-            newInsns.add(new InsnNode(Opcodes.SWAP)); // swap because the method we need to call is on ClassReader
-            newInsns.add(new InsnNode(Opcodes.ICONST_0)); // 0 flags
+            newInsns.add(new InsnNode(Opcodes.DUP));
+            newInsns.add(new VarInsnNode(Opcodes.ALOAD, 5));
+            newInsns.add(new InsnNode(Opcodes.SWAP));
+            newInsns.add(new InsnNode(Opcodes.ICONST_0));
             newInsns.add(
                 new MethodInsnNode(
                     Opcodes.INVOKEVIRTUAL,
                     "org/objectweb/asm/ClassReader",
                     "accept",
-                    "(Lorg/objectweb/asm/ClassVisitor;I)V)"));
+                    "(Lorg/objectweb/asm/ClassVisitor;I)V",
+                    false));
 
-            // insns to clean up the stack
             InsnList acceptReplacement = new InsnList();
             acceptReplacement.add(new InsnNode(Opcodes.POP));
             acceptReplacement.add(new InsnNode(Opcodes.POP));
@@ -61,9 +59,9 @@ public class EnderCoreTransformer implements RfbClassTransformer {
                         if (insn instanceof MethodInsnNode methodInsn) {
                             if (methodInsn.name.equals("<init>")
                                 && methodInsn.desc.equals("(Lorg/objectweb/asm/ClassReader;I)V")) {
-                                // Inject just after the ClassReader's construction
                                 method.instructions.insert(methodInsn, newInsns);
                                 removeAccept = true;
+                                modified = true;
                             } else if (removeAccept && methodInsn.name.equals("accept")) {
                                 method.instructions.insert(methodInsn, acceptReplacement);
                                 method.instructions.remove(methodInsn);
@@ -74,5 +72,6 @@ public class EnderCoreTransformer implements RfbClassTransformer {
                 }
             }
         }
+        return modified;
     }
 }

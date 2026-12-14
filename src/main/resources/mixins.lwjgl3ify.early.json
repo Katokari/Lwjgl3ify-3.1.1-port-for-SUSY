@@ -5,6 +5,9 @@
   "refmap": "mixins.lwjgl3ify.refmap.json",
   "target": "@env(DEFAULT)",
   "compatibilityLevel": "JAVA_8",
+  "mixinextras": {
+    "minVersion": "0.5.0"
+  },
   "mixins": [
     "fml.ASMEventHandler",
     "fml.EnumHelper",
@@ -17,6 +20,12 @@
     "fml.ForgeModContainer"
   ],
   "client": [
-    "game.MixinMinecraftKeyBinding"
+    "game.MixinEntityRenderer",
+    "game.MixinMouseHelper",
+    "game.MixinMinecraft_Display",
+    "game.MixinGuiScreen",
+    "game.MixinGuiTextField",
+    "game.MixinGuiEditSign",
+    "game.MixinGuiScreenBook"
   ]
 }

@@ -13,11 +13,13 @@ public class Config {
 
     private static boolean configLoaded = false;
 
-    public static boolean MIXIN_STBI_TEXTURE_LOADING = false;
-    public static boolean MIXIN_STBI_TEXTURE_STITCHING = false;
+    public static boolean MIXIN_STBI_TEXTURE_LOADING = true;
+    public static boolean MIXIN_STBI_TEXTURE_STITCHING = true;
+    public static boolean MIXIN_STBI_IGNORE_FASTCRAFT = false;
 
     public static boolean DEBUG_PRINT_KEY_EVENTS = false;
     public static boolean DEBUG_PRINT_MOUSE_EVENTS = false;
+    public static boolean DEBUG_PRINT_WINDOW_EVENTS = false;
     public static boolean DEBUG_REGISTER_OPENGL_LOGGER = false;
 
     public static boolean SHOW_JAVA_VERSION = true;
@@ -26,12 +28,16 @@ public class Config {
     public static boolean WINDOW_START_MAXIMIZED = false, WINDOW_START_FOCUSED = true, WINDOW_START_ICONIFIED = false;
     public static boolean WINDOW_CENTERED = true;
     public static boolean WINDOW_DECORATED = true;
+    public static boolean WINDOW_LOADING_PROGRESS = true;
     public static boolean WINDOW_BORDERLESS_REPLACES_FULLSCREEN = false;
     public static boolean WINDOW_BORDERLESS_WINDOWS_COMPATIBILITY = true;
+    public static boolean WINDOW_HIDPI_RENDERING = true;
+    public static boolean WINDOW_LINUX_DESKTOP_ENTRY = true;
     public static boolean OPENGL_DEBUG_CONTEXT = false;
     public static boolean OPENGL_SRGB_CONTEXT = false;
     public static boolean OPENGL_DOUBLEBUFFER = true;
     public static boolean OPENGL_CONTEXT_NO_ERROR = false;
+    public static boolean OPENGL_SHARED_CONTEXT = true;
 
     public static boolean OPENAL_ENABLE_HRTF = false;
 
@@ -41,10 +47,10 @@ public class Config {
     public static boolean INPUT_CTRL_ALT_TEXT = false;
     public static boolean INPUT_ALTGR_ESCAPE_CODES = false;
     public static boolean INPUT_RAW_MOUSE = false;
+    public static boolean INPUT_ALWAYS_REPEAT_KEYS = false;
+    public static boolean FORCE_DISCRETE_SCROLLING = false;
 
-    public static String X11_CLASS_NAME = "minecraft";
-    public static String COCOA_FRAME_NAME = "minecraft";
-    public static String WAYLAND_APP_ID = "minecraft";
+    public static String APP_ID = "com.gtnewhorizons.Lwjgl3ifyMinecraft";
 
     public static String LWJGL3IFY_VERSION = Tags.VERSION;
 
@@ -83,12 +89,17 @@ public class Config {
             "stbiTextureLoading",
             CATEGORY_MIXIN,
             MIXIN_STBI_TEXTURE_LOADING,
-            "Use the faster stb_image-based texture loader. Disabled regardless of config if VintageFix is loaded");
+            "Use the faster spng-based texture loader");
         MIXIN_STBI_TEXTURE_STITCHING = config.getBoolean(
             "stbiTextureStitching",
             CATEGORY_MIXIN,
             MIXIN_STBI_TEXTURE_STITCHING,
-            "Use the much faster stb_rectpack-based texture stitcher. Disabled regardless of config if VintageFix is loaded");
+            "Use the much faster stb_rectpack-based texture stitcher");
+        MIXIN_STBI_IGNORE_FASTCRAFT = config.getBoolean(
+            "stbiIgnoreFastcraft",
+            CATEGORY_MIXIN,
+            MIXIN_STBI_IGNORE_FASTCRAFT,
+            "Force-enable the STB mixins even if VintageFix/OptiFine is present, may lead to visual artifacts");
 
         DEBUG_PRINT_KEY_EVENTS = config.getBoolean(
             "printKeyEvents",
@@ -100,6 +111,11 @@ public class Config {
             CATEGORY_DEBUG,
             DEBUG_PRINT_MOUSE_EVENTS,
             "Print mouse-related events to the log");
+        DEBUG_PRINT_WINDOW_EVENTS = config.getBoolean(
+            "printWindowEvents",
+            CATEGORY_DEBUG,
+            DEBUG_PRINT_WINDOW_EVENTS,
+            "Print window-related events to the log");
         DEBUG_REGISTER_OPENGL_LOGGER = config.getBoolean(
             "registerOpenGLLogger",
             CATEGORY_DEBUG,
@@ -132,21 +148,26 @@ public class Config {
             CATEGORY_WINDOW,
             WINDOW_DECORATED,
             "Should the window have decorations (titlebar, border, close button)");
-        X11_CLASS_NAME = config.getString(
-            "x11ClassName",
+        WINDOW_LOADING_PROGRESS = config.getBoolean(
+            "showLoadingProgress",
             CATEGORY_WINDOW,
-            X11_CLASS_NAME,
-            "Linux-only - change the X11 class name, which is used by your window manager to identify the running application");
-        COCOA_FRAME_NAME = config.getString(
-            "cocoaFrameName",
+            WINDOW_LOADING_PROGRESS,
+            "Show game loading progress in the task bar on supported systems");
+        APP_ID = config.getString(
+            "appId",
             CATEGORY_WINDOW,
-            COCOA_FRAME_NAME,
-            "OSX-only - identifier used to save and restore the window position and size");
-        WAYLAND_APP_ID = config.getString(
-            "waylandAppId",
+            APP_ID,
+            "Changes the application ID used for categorizing windows in window managers, saving per-app settings etc.");
+        WINDOW_HIDPI_RENDERING = config.getBoolean(
+            "hidpiRendering",
             CATEGORY_WINDOW,
-            WAYLAND_APP_ID,
-            "Linux-only - change the Wayland app id, which is used by your window manager to identify the running application");
+            WINDOW_HIDPI_RENDERING,
+            "Enables high DPI rendering in the window, make sure to increase your GUI scale in options if enabled");
+        WINDOW_LINUX_DESKTOP_ENTRY = config.getBoolean(
+            "linuxCreateAppDesktopEntry",
+            CATEGORY_WINDOW,
+            WINDOW_LINUX_DESKTOP_ENTRY,
+            "On Linux only, creates a hidden .desktop file in your XDG_DATA_HOME/applications folder matching the appId to improve Wayland support");
 
         INPUT_INVERT_WHEEL = config
             .getBoolean("invertScrollWheel", CATEGORY_INPUT, INPUT_INVERT_WHEEL, "Invert scrolling direction");
@@ -174,6 +195,16 @@ public class Config {
             "Allows AltGr use in Ctrl+key special key combinations (disables text character input handling when AltGr is pressed)");
         INPUT_RAW_MOUSE = config
             .getBoolean("rawMouseInput", CATEGORY_INPUT, INPUT_RAW_MOUSE, "Use raw (unaccelerated) mouse input");
+        INPUT_ALWAYS_REPEAT_KEYS = config.getBoolean(
+            "alwaysRepeatKeys",
+            CATEGORY_INPUT,
+            INPUT_ALWAYS_REPEAT_KEYS,
+            "Always create repeat key press events when a key is held, instead of letting the game control the setting at runtime.");
+        FORCE_DISCRETE_SCROLLING = config.getBoolean(
+            "forceDiscreteScrolling",
+            CATEGORY_INPUT,
+            FORCE_DISCRETE_SCROLLING,
+            "Forces all scrolling events to receive a discrete mouse wheel value, this can fix problems when scrolling doesn't change slot");
 
         OPENGL_DEBUG_CONTEXT = config.getBoolean(
             "debugContext",
@@ -195,6 +226,11 @@ public class Config {
             CATEGORY_GLCONTEXT,
             OPENGL_CONTEXT_NO_ERROR,
             "Enable GL_KHR_no_error to use faster driver code, but which can cause memory corruption in case of OpenGL errors");
+        OPENGL_SHARED_CONTEXT = config.getBoolean(
+            "sharedContext",
+            CATEGORY_GLCONTEXT,
+            OPENGL_SHARED_CONTEXT,
+            "Create a hidden GL context shared with the main one, used by the loading splash thread. Disable on mobile / OpenGL ES drivers that do not support shared contexts.");
 
         OPENAL_ENABLE_HRTF = config
             .getBoolean("enableHRTF", CATEGORY_OPENALCONTEXT, OPENAL_ENABLE_HRTF, "Enable HRTF sound support");

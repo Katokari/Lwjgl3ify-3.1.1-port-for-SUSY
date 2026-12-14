@@ -27,6 +27,7 @@ public class Lwjgl3ifyRfbPlugin implements RfbPlugin {
     public void onConstruction(@NotNull PluginContext ctx) {
         Launch.classLoader.addClassLoaderExclusion("me.eigenraven.lwjgl3ify.rfb.EarlyConfig");
         Launch.blackboard.put("lwjgl3ify:rfb-booted", Boolean.TRUE);
+        Launch.blackboard.put("lwjgl3ify:major-version", 3);
         try {
             @SuppressWarnings("unchecked")
             final Class<EarlyConfig> earlyConfig = (Class<EarlyConfig>) Class
@@ -44,9 +45,8 @@ public class Lwjgl3ifyRfbPlugin implements RfbPlugin {
         Launch.classLoader.addClassLoaderExclusion("com.sun.istack.");
         Launch.classLoader.addTransformerExclusion("org.lwjgl.");
         Launch.classLoader.addTransformerExclusion("org.lwjglx.");
+        Launch.classLoader.addTransformerExclusion("me.eigenraven.lwjgl3ify.redirects.");
 
-        // TODO: Look into why these get loaded with LWJGL3ify
-        // Unload classes which shouldn't be loaded on serverside
         if (ServerMain.isServer) {
             Launch.classLoader.addClassLoaderExclusion("landmaster.plustic.api.Toggle$Gui");
         }
@@ -55,9 +55,9 @@ public class Lwjgl3ifyRfbPlugin implements RfbPlugin {
     @Override
     public @NotNull RfbClassTransformer @Nullable [] makeTransformers() {
         return new RfbClassTransformer[] { new LwjglRedirectTransformer(), new ExtensibleEnumTransformer(),
-            new UnfinalizeObjectHoldersTransformer(), new ForgePatchTransformer(), new LagGogglesTransformer(),
-            new EnderCoreTransformer(), new ZenUtilsTransformer(), new LPTransformer(), new ChiselAndBitsTransformer(),
-            new AllASMTransformer(), new LadyLibTransformer() };
+            new UnfinalizeObjectHoldersTransformer(), new ForgePatchTransformer(), new FinalFieldRedirectTransformer(),
+            new LagGogglesTransformer(), new EnderCoreTransformer(), new ZenUtilsTransformer(), new LPTransformer(),
+            new ChiselAndBitsTransformer(), new AllASMTransformer(), new LadyLibTransformer() };
     }
 
     private void verifyJavaVersion() {

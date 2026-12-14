@@ -57,7 +57,7 @@ public class Lwjgl3ify {
 
     @Mod.EventHandler
     public void postInit(FMLPostInitializationEvent event) {
-        PROXY.registerF3Handler();
+        PROXY.registerEventHandler();
         final LaunchClassLoader loader = Launch.classLoader;
         try {
             final Field clExclusionsF = loader.getClass()
@@ -71,9 +71,9 @@ public class Lwjgl3ify {
             @SuppressWarnings("unchecked")
             final Set<String> tfExclusions = (Set<String>) tfExclusionsF.get(loader);
             final ArrayList<String> clExclusionsSorted = new ArrayList<>(clExclusions);
-            clExclusionsSorted.sort(Comparator.naturalOrder());
+            clExclusionsSorted.sort(Comparator.nullsFirst(Comparator.naturalOrder()));
             final ArrayList<String> tfExclusionsSorted = new ArrayList<>(tfExclusions);
-            tfExclusionsSorted.sort(Comparator.naturalOrder());
+            tfExclusionsSorted.sort(Comparator.nullsFirst(Comparator.naturalOrder()));
             for (String exclusion : clExclusionsSorted) {
                 LOG.info("LaunchClassLoader loader exclusion: {}", exclusion);
             }

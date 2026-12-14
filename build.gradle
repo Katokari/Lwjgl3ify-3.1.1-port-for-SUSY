@@ -34,7 +34,7 @@ plugins {
     id 'eclipse'
     id 'maven-publish'
     id 'org.jetbrains.gradle.plugin.idea-ext' version '1.1.8'
-    id 'com.gtnewhorizons.retrofuturagradle' version '1.4.0'
+    id 'com.gtnewhorizons.retrofuturagradle' version '1.4.9'
     id 'net.darkhax.curseforgegradle' version '1.1.24' apply false
     id 'com.modrinth.minotaur' version '2.8.7' apply false
     id 'com.diffplug.spotless' version '6.13.0' apply false
@@ -287,8 +287,7 @@ java {
         } else {
             languageVersion.set(JavaLanguageVersion.of(8))
         }
-        // Azul covers the most platforms for Java 8+ toolchains, crucially including MacOS arm64
-        vendor.set(JvmVendorSpec.AZUL)
+        // Use any locally installed JDK toolchain (Adoptium, Corretto, Azul, etc.)
     }
     if (!noPublishedSources.toBoolean()) {
         withSourcesJar()
@@ -308,7 +307,6 @@ tasks.withType(JavaCompile).configureEach {
 
         javaCompiler.set(javaToolchains.compilerFor {
             languageVersion.set(JavaLanguageVersion.of(17))
-            vendor.set(JvmVendorSpec.AZUL)
         })
     }
 }

@@ -6,7 +6,7 @@ import java.util.jar.Manifest;
 import org.intellij.lang.annotations.Pattern;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.mvel2.asm.Opcodes;
+import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.*;
 
 import com.gtnewhorizons.retrofuturabootstrap.api.ClassNodeHandle;
@@ -30,14 +30,11 @@ public class AllASMTransformer implements RfbClassTransformer {
         return className.equals(LOLI_TRANSFORMER) || className.equals(NORMAL_TRANSFORMER);
     }
 
-    // The PackageStringCanonicalization option doesn't work under newer Java, so we just disable it regardless of the
-    // config
     @Override
-    public void transformClass(@NotNull ExtensibleClassLoader classLoader, @NotNull Context context,
+    public boolean transformClassIfNeeded(@NotNull ExtensibleClassLoader classLoader, @NotNull Context context,
         @Nullable Manifest manifest, @NotNull String className, @NotNull ClassNodeHandle classNode) {
         ClassNode node = classNode.getNode();
-        InsnList insnList = new InsnList();
-        insnList.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "java/util/Collections", "emptyMap", "()Ljava/util/Map"));
+        boolean modified = false;
         if (node != null) {
             for (MethodNode methodNode : node.methods) {
                 if (methodNode.name.equals("<init>")) {
@@ -45,10 +42,11 @@ public class AllASMTransformer implements RfbClassTransformer {
                     while (iterator.hasNext()) {
                         AbstractInsnNode insnNode = iterator.next();
                         if (insnNode instanceof FieldInsnNode fieldInsnNode && fieldInsnNode.name.equals("instance")) {
-                            if (iterator.next() instanceof FieldInsnNode fieldInsnNode1
+                            if (iterator.hasNext() && iterator.next() instanceof FieldInsnNode fieldInsnNode1
                                 && fieldInsnNode1.name.equals("packageStringCanonicalization")) {
                                 methodNode.instructions.remove(fieldInsnNode);
                                 methodNode.instructions.set(fieldInsnNode1, new InsnNode(Opcodes.ICONST_0));
+                                modified = true;
                                 break;
                             }
                         }
@@ -56,5 +54,6 @@ public class AllASMTransformer implements RfbClassTransformer {
                 }
             }
         }
+        return modified;
     }
 }

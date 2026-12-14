@@ -1,7 +1,5 @@
 package me.eigenraven.lwjgl3ify.rfb.transformers;
 
-import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
 import java.util.jar.Manifest;
 
@@ -27,10 +25,8 @@ public class ExtensibleEnumTransformer implements RfbClassTransformer {
 
     private static final Logger LOGGER = LogManager.getLogger("lwjgl3ify");
     private static final Type MARKER_IFACE = Type.getType("Lme/eigenraven/lwjgl3ify/IExtensibleEnum;");
-    private static final Type MARKER_ANNOTATION = Type.getType("Lme/eigenraven/lwjgl3ify.api/MakeEnumExtensible;");
+    private static final Type MARKER_ANNOTATION = Type.getType("Lme/eigenraven/lwjgl3ify/api/MakeEnumExtensible;");
     private static final Type VALUES_MARKER_ANNOTATION = Type.getType("Lme/eigenraven/lwjgl3ify/EnumValuesField;");
-    private static final Type LOOKUP = Type.getType(MethodHandles.Lookup.class);
-    private static final Type METHOD_HANDLE = Type.getType(MethodHandle.class);
 
     @Pattern("[a-z0-9-]+")
     @Override
@@ -47,18 +43,18 @@ public class ExtensibleEnumTransformer implements RfbClassTransformer {
     }
 
     @Override
-    public void transformClass(@NotNull ExtensibleClassLoader extensibleClassLoader,
+    public boolean transformClassIfNeeded(@NotNull ExtensibleClassLoader extensibleClassLoader,
         @NotNull RfbClassTransformer.Context context, @Nullable Manifest manifest, @NotNull String className,
         @NotNull ClassNodeHandle classNodeHandle) {
         final Type classType = Type.getObjectType(className.replace('.', '/'));
         final ClassNode classNode = classNodeHandle.getNode();
         if (classNode == null) {
-            return;
+            return false;
         }
 
         boolean process = false;
 
-        if (classNode.interfaces.contains(MARKER_IFACE.getInternalName())) {
+        if (classNode.interfaces != null && classNode.interfaces.contains(MARKER_IFACE.getInternalName())) {
             process = true;
         } else if (EarlyConfig.EXTENSIBLE_ENUMS.contains(className)) {
             addInterface(classNode);
@@ -74,7 +70,7 @@ public class ExtensibleEnumTransformer implements RfbClassTransformer {
         }
 
         if (!process) {
-            return;
+            return false;
         }
 
         Type array = Type.getType("[" + classType.getDescriptor());
@@ -87,8 +83,7 @@ public class ExtensibleEnumTransformer implements RfbClassTransformer {
                 classNode.fields.stream()
                     .filter(
                         f -> f.desc.contentEquals(array.getDescriptor())
-                            && (f.name.equals("$VALUES") || f.name.equals("ENUM$VALUES"))) // ecj and javac do different
-                                                                                           // things
+                            && (f.name.equals("$VALUES") || f.name.equals("ENUM$VALUES")))
                     .findFirst()
                     .orElse(null));
 
@@ -123,6 +118,7 @@ public class ExtensibleEnumTransformer implements RfbClassTransformer {
                 methodNode.access |= Opcodes.ACC_PUBLIC;
             }
         }
+        return true;
     }
 
     private void addInterface(@NotNull ClassNode classNode) {

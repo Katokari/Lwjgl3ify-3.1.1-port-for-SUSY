@@ -26,20 +26,21 @@ public class ChiselAndBitsTransformer implements RfbClassTransformer {
         return className.equals("mod.chiselsandbits.config.ModConfig");
     }
 
-    // Chisels & Bits never calls setAccessible when trying to modify its fields, thus erroring when trying to set a
-    // private field, so we make that specific field public.
     @Override
-    public void transformClass(@NotNull ExtensibleClassLoader classLoader, @NotNull Context context,
+    public boolean transformClassIfNeeded(@NotNull ExtensibleClassLoader classLoader, @NotNull Context context,
         @Nullable Manifest manifest, @NotNull String className, @NotNull ClassNodeHandle classNode) {
         ClassNode node = classNode.getNode();
+        boolean modified = false;
         if (node != null) {
             for (FieldNode field : node.fields) {
                 if (field.name.equals("showUsage")) {
                     field.access &= ~Opcodes.ACC_PRIVATE;
                     field.access |= Opcodes.ACC_PUBLIC;
+                    modified = true;
                     break;
                 }
             }
         }
+        return modified;
     }
 }

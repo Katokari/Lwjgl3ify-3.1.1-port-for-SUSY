@@ -31,36 +31,32 @@ public class LagGogglesTransformer implements RfbClassTransformer {
     }
 
     @Override
-    public void transformClass(@NotNull ExtensibleClassLoader classLoader, @NotNull Context context,
+    public boolean transformClassIfNeeded(@NotNull ExtensibleClassLoader classLoader, @NotNull Context context,
         @Nullable Manifest manifest, @NotNull String className, @NotNull ClassNodeHandle classNode) {
         ClassNode node = classNode.getNode();
+        boolean modified = false;
         if (node != null) {
             if (className.equals(EVENT_BUS_TRANSFORMER)) {
-                // LagGoggles loads a class we need to transform in static init in its transformer.
-                // We'll do what that static init is supposed to do at a saner time instead.
-
                 Iterator<MethodNode> iter = node.methods.iterator();
                 while (iter.hasNext()) {
                     MethodNode method = iter.next();
                     if (method.name.equals("<clinit>")) {
                         iter.remove();
+                        modified = true;
                         break;
                     }
                 }
-
-                // De-final this field because we'll be setting it later.
                 for (FieldNode field : node.fields) {
                     if (field.name.equals("ownerField")) {
                         field.access &= ~Opcodes.ACC_FINAL;
+                        modified = true;
                         break;
                     }
                 }
             } else if (className.equals(INITIALIZER)) {
-                // LagGoggles doesn't properly handle isInterface.
-                // This method is only called once, so I can just always set it to false.
                 InsnList newInsns = new InsnList();
-                newInsns.add(new VarInsnNode(Opcodes.ALOAD, 10)); // load the MethodInsnNode
-                newInsns.add(new InsnNode(Opcodes.ICONST_0)); // false
+                newInsns.add(new VarInsnNode(Opcodes.ALOAD, 10));
+                newInsns.add(new InsnNode(Opcodes.ICONST_0));
                 newInsns.add(new FieldInsnNode(Opcodes.PUTFIELD, "org/objectweb/asm/tree/MethodInsnNode", "itf", "Z"));
 
                 for (MethodNode method : node.methods) {
@@ -68,6 +64,7 @@ public class LagGogglesTransformer implements RfbClassTransformer {
                         for (AbstractInsnNode insn : method.instructions) {
                             if (insn instanceof MethodInsnNode methodInsn && methodInsn.name.equals("setOpcode")) {
                                 method.instructions.insert(insn, newInsns);
+                                modified = true;
                                 break;
                             }
                         }
@@ -76,5 +73,6 @@ public class LagGogglesTransformer implements RfbClassTransformer {
                 }
             }
         }
+        return modified;
     }
 }

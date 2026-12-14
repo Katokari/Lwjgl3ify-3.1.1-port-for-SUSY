@@ -6,7 +6,7 @@ import java.lang.management.ManagementFactory;
 import java.lang.management.RuntimeMXBean;
 import java.net.URISyntaxException;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -20,17 +20,16 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 import net.minecraft.launchwrapper.Launch;
-import net.minecraftforge.fml.common.FMLCommonHandler;
-import net.minecraftforge.fml.common.fakelwjgl3ify.SafeRuntimeExit;
 
 import org.apache.commons.codec.digest.DigestUtils;
 import org.apache.commons.io.IOUtils;
-import org.apache.commons.lang3.StringEscapeUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.SystemUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import net.minecraftforge.fml.common.FMLCommonHandler;
+import net.minecraftforge.fml.common.fakelwjgl3ify.SafeRuntimeExit;
 import me.eigenraven.lwjgl3ify.Tags;
 
 public class Relauncher {
@@ -61,14 +60,11 @@ public class Relauncher {
         Path cacheDir;
         try {
             if (system.contains("win")) {
-                String temp = System.getenv("TEMP");
                 String localAppData = System.getenv("LOCALAPPDATA");
-                if (temp != null) {
-                    cacheDir = Paths.get(temp, "lwjgl3ify");
-                } else if (localAppData != null) {
-                    cacheDir = Paths.get(localAppData, "Temp", "lwjgl3ify");
+                if (localAppData != null) {
+                    cacheDir = Paths.get(localAppData, "lwjgl3ify");
                 } else {
-                    cacheDir = Paths.get(userHome, "AppData", "Local", "Temp", "lwjgl3ify");
+                    cacheDir = Paths.get(userHome, "AppData", "Local", "lwjgl3ify");
                 }
             } else if (system.contains("mac")) {
                 cacheDir = Paths.get(userHome, "Library", "Caches", "lwjgl3ify");
@@ -82,7 +78,7 @@ public class Relauncher {
             }
         } catch (InvalidPathException e) {
             if (system.contains("win")) {
-                cacheDir = Paths.get(userHome, "AppData", "Local", "Temp", "lwjgl3ify");
+                cacheDir = Paths.get(userHome, "AppData", "Local", "lwjgl3ify");
             } else {
                 cacheDir = Paths.get(userHome, ".cache", "lwjgl3ify");
             }
@@ -160,6 +156,33 @@ public class Relauncher {
         return classpath;
     }
 
+    /**
+     * Quotes one entry for a java @argfile. The launcher only understands backslash escapes for the backslash and the
+     * double quote, so anything else (including non-ASCII characters) must be written as-is.
+     */
+    static String quoteArgFileEntry(String arg) {
+        return '"' + arg.replace("\\", "\\\\")
+            .replace("\"", "\\\"") + '"';
+    }
+
+    /**
+     * The java launcher reads @argfiles as raw bytes in the platform encoding, so the file must be written in the same
+     * encoding (sun.jnu.encoding) for paths with non-ASCII characters to survive.
+     */
+    static Charset argFileCharset() {
+        final String jnuEncoding = System.getProperty("sun.jnu.encoding");
+        if (jnuEncoding != null) {
+            try {
+                return Charset.forName(jnuEncoding);
+            } catch (IllegalArgumentException e) {
+                logger.warn(
+                    "Unknown sun.jnu.encoding {}, using the default charset for the relaunch arg file",
+                    jnuEncoding);
+            }
+        }
+        return Charset.defaultCharset();
+    }
+
     private static long getCurrentPid() {
         final RuntimeMXBean runtime = ManagementFactory.getRuntimeMXBean();
         // getName is implemented to return getPid() + "@" + hostname
@@ -193,6 +216,9 @@ public class Relauncher {
 
         final List<String> cmd = new ArrayList<>();
         cmd.addAll(Arrays.asList(RECOMMENDED_JAVA_ARGS));
+        if (SystemUtils.IS_OS_MAC) {
+            cmd.add("-XstartOnFirstThread");
+        }
         cmd.addAll(RelauncherConfig.config.toJvmArgs());
         cmd.add("-cp");
         cmd.add(StringUtils.join(createClasspath(), File.pathSeparatorChar));
@@ -214,7 +240,7 @@ public class Relauncher {
             cmd.add("-D" + key + "=" + value);
         }
 
-        cmd.add("com.gtnewhorizons.retrofuturabootstrap.Main");
+        cmd.add("com.gtnewhorizons.retrofuturabootstrap.MainStartOnFirstThread");
 
         cmd.addAll(
             Arrays.asList(
@@ -232,9 +258,9 @@ public class Relauncher {
         Files.write(
             argFile,
             cmd.stream()
-                .map(c -> '"' + StringEscapeUtils.escapeJava(c) + '"')
+                .map(Relauncher::quoteArgFileEntry)
                 .collect(Collectors.toList()),
-            StandardCharsets.UTF_8);
+            argFileCharset());
 
         final List<String> bootstrapCmd = new ArrayList<>();
         final String[] javas = RelauncherConfig.config.javaInstallationsCache;

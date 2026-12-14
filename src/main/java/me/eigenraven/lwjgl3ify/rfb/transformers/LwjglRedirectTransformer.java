@@ -1,6 +1,5 @@
 package me.eigenraven.lwjgl3ify.rfb.transformers;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
@@ -18,6 +17,7 @@ import org.objectweb.asm.commons.ClassRemapper;
 import org.objectweb.asm.commons.Remapper;
 import org.objectweb.asm.tree.ClassNode;
 
+import com.gtnewhorizons.retrofuturabootstrap.api.BytePatternMatcher;
 import com.gtnewhorizons.retrofuturabootstrap.api.ClassHeaderMetadata;
 import com.gtnewhorizons.retrofuturabootstrap.api.ClassNodeHandle;
 import com.gtnewhorizons.retrofuturabootstrap.api.ExtensibleClassLoader;
@@ -30,17 +30,19 @@ public class LwjglRedirectTransformer extends Remapper implements RfbClassTransf
 
     /** Attribute to set to "true" on a JAR to skip class transforms from this transformer entirely */
     public static final Attributes.Name MANIFEST_SAFE_ATTRIBUTE = new Attributes.Name("Lwjgl3ify-Aware");
+    private boolean transformed = false;
 
-    int remaps = 0, calls = 0;
+    final String[] fromPrefixes = new String[] { "org/lwjgl/", "javax/xml/bind/", "java/util/jar/Pack200",
+        "jdk/nashorn/", "javax/activity/InvalidActivityException", "javax/activation/", "sun/reflect/Reflection",
+        "javax/xml/ws/" };
+    final String[] toPrefixes = new String[] { "org/lwjglx/", "jakarta/xml/bind/",
+        "me/eigenraven/lwjgl3ify/redirects/Pack200", "org/openjdk/nashorn/",
+        "me/eigenraven/lwjgl3ify/redirects/InvalidActivityException", "jakarta/activation/", "fakereflect/Reflection",
+        "jakarta/xml/ws/" };
 
-    public LwjglRedirectTransformer() {
-        excludedPackages = Stream.concat(Arrays.stream(fromPrefixes), Arrays.stream(toPrefixes))
-            .map(s -> s.replace('/', '.'))
-            .toArray(String[]::new);
-        quickScans = Arrays.stream(fromPrefixes)
-            .map(s -> s.getBytes(StandardCharsets.UTF_8))
-            .toArray(byte[][]::new);
-    }
+    final BytePatternMatcher deprecatedClassMatcher = new BytePatternMatcher(
+        fromPrefixes,
+        BytePatternMatcher.Mode.Contains);
 
     @Override
     public @NotNull String @Nullable [] sortAfter() {
@@ -55,7 +57,9 @@ public class LwjglRedirectTransformer extends Remapper implements RfbClassTransf
 
     @Override
     public @NotNull String @Nullable [] additionalExclusions() {
-        return excludedPackages;
+        return Stream.concat(Arrays.stream(fromPrefixes), Arrays.stream(toPrefixes))
+            .map(s -> s.replace('/', '.'))
+            .toArray(String[]::new);
     }
 
     @Override
@@ -80,25 +84,21 @@ public class LwjglRedirectTransformer extends Remapper implements RfbClassTransf
         if (!nodeHandle.isOriginal()) {
             return true;
         }
-        final byte[] original = nodeHandle.getOriginalBytes();
-        if (original == null) {
-            return false;
-        }
-        for (final byte[] pattern : quickScans) {
-            if (ClassHeaderMetadata.hasSubstring(original, pattern)) {
-                return true;
-            }
-        }
-        return false;
+
+        final ClassHeaderMetadata metadata = nodeHandle.getOriginalMetadata();
+        return metadata != null && metadata.matchesBytes(nodeHandle.getOriginalBytes(), deprecatedClassMatcher);
     }
 
     @Override
-    public void transformClass(@NotNull ExtensibleClassLoader classLoader, @NotNull RfbClassTransformer.Context context,
-        @Nullable Manifest manifest, @NotNull String className, @NotNull ClassNodeHandle nodeHandle) {
+    public boolean transformClassIfNeeded(@NotNull ExtensibleClassLoader classLoader,
+        @NotNull RfbClassTransformer.Context context, @Nullable Manifest manifest, @NotNull String className,
+        @NotNull ClassNodeHandle nodeHandle) {
         final ClassNode inputNode = nodeHandle.getNode();
         if (inputNode == null) {
-            return;
+            return false;
         }
+
+        transformed = false;
 
         final ClassNode outputNode = new ClassNode();
         final ClassVisitor visitor = new EscapingClassRemapper(outputNode);
@@ -106,33 +106,26 @@ public class LwjglRedirectTransformer extends Remapper implements RfbClassTransf
         try {
             inputNode.accept(visitor);
         } catch (Lwjgl3AwareException e) {
-            return;
+            return false;
         } catch (Exception e) {
             Lwjgl3ifyCoremod.LOGGER.warn("Couldn't remap class {}", className, e);
-            return;
+            return false;
         }
-        nodeHandle.setNode(outputNode);
-    }
 
-    final String[] fromPrefixes = new String[] { "org/lwjgl/", "javax/xml/bind/", "java/util/jar/Pack200",
-        "jdk/nashorn/", "javax/activity/InvalidActivityException", "javax/activation/", "sun/reflect/Reflection",
-        "javax/xml/ws/", };
-    final String[] toPrefixes = new String[] { "org/lwjglx/", "jakarta/xml/bind/",
-        "me/eigenraven/lwjgl3ify/redirects/Pack200", "org/openjdk/nashorn/",
-        "me/eigenraven/lwjgl3ify/redirects/InvalidActivityException", "jakarta/activation/", "fakereflect/Reflection",
-        "jakarta/xml/ws/", };
-    final byte[][] quickScans;
-    final String[] excludedPackages;
+        if (transformed) {
+            nodeHandle.setNode(outputNode);
+        }
+        return transformed;
+    }
 
     @Override
     public String map(String typeName) {
         if (typeName == null) {
             return null;
         }
-        calls++;
         for (int pfx = 0; pfx < fromPrefixes.length; pfx++) {
             if (typeName.startsWith(fromPrefixes[pfx])) {
-                remaps++;
+                transformed = true;
                 return toPrefixes[pfx] + typeName.substring(fromPrefixes[pfx].length());
             }
         }
@@ -141,6 +134,10 @@ public class LwjglRedirectTransformer extends Remapper implements RfbClassTransf
     }
 
     public static class Lwjgl3AwareException extends RuntimeException {
+
+        Lwjgl3AwareException() {
+            super(null, null, false, false);
+        }
     }
 
     public class EscapingClassRemapper extends ClassRemapper {

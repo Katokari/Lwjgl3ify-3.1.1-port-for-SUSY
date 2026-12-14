@@ -1,16 +1,50 @@
+def lwjglVersion = "3.4.3"
+def asmVersion = "9.10.1"
+def rfbVersion = "1.1.1"
+def gsonVersion = "2.10.1"
+
+ext.lwjgl3ifyLwjglVersion = lwjglVersion
+ext.lwjgl3ifyAsmVersion = asmVersion
+
 minecraft {
     mainLwjglVersion = 3
-    lwjgl3Version = "3.3.3"
+    lwjgl3Version = lwjglVersion
 }
-def asmVersion = '9.8'
-def rfbVersion = '1.0.11'
-// 100% binary compatible, 1 minor source compatibility issue (removed a throws IOException clause)
-def gsonVersion = '2.10.1'
 
 configurations.configureEach {
     resolutionStrategy.dependencySubstitution {
         substitute module('net.minecraft:launchwrapper') using module("com.gtnewhorizons.retrofuturabootstrap:RetroFuturaBootstrap:${rfbVersion}") because("LW replacement")
     }
+}
+
+def lwjgl3Bindings = [
+    ["", true],
+    ["freetype", true],
+    ["harfbuzz", false],
+    ["jemalloc", true],
+    ["nuklear", true],
+    ["openal", true],
+    ["opengl", true],
+    ["sdl", true],
+    ["shaderc", true],
+    ["spng", true],
+    ["spvc", true],
+    ["stb", true],
+    ["tinyfd", true],
+    ["zstd", true]
+]
+
+def supportedNativePlatforms = [
+    "windows",
+    "windows-arm64",
+    "linux",
+    "linux-arm64",
+    "macos",
+    "macos-arm64"
+]
+
+configurations {
+    allOfLwjgl3
 }
 
 def enable_custommainmenu = false
@@ -24,8 +58,6 @@ def enable_tconstruct = false
 def enable_botania = false
 def enable_gregtech = false
 
-
-
 def modDeps = [
     'curse.maven:cmm-226406:2857869': enable_custommainmenu,
     'curse.maven:sfr-246974:3050838': enable_solarfluxreborn,
@@ -34,13 +66,14 @@ def modDeps = [
     'curse.maven:gaspunk-286505:3048663': enable_gaspunk,
     'com.github.Ladysnake:LadyLib:69e91b9': enable_gaspunk,
     'curse.maven:ut-705000:6959247': enable_universaltweaks,
-    'curse.maven:ic2-242638:3838713' : enable_ic2,
-    'curse.maven:gravisuite-253590:2700845' : enable_ic2,
-    'curse.maven:tconstruct-74072:2902483' : enable_tconstruct,
+    'curse.maven:ic2-242638:3838713': enable_ic2,
+    'curse.maven:gravisuite-253590:2700845': enable_ic2,
+    'curse.maven:tconstruct-74072:2902483': enable_tconstruct,
     'curse.maven:plustic-376903:4703532': enable_tconstruct,
-    'curse.maven:mantle-74924:2713386' : enable_tconstruct,
-    'curse.maven:botania-225643:3330934' : enable_botania,
-    'curse.maven:gregtech-557242:5519022' : enable_gregtech,
+    'curse.maven:mantle-74924:2713386': enable_tconstruct,
+    'curse.maven:botania-225643:3330934': enable_botania,
+    'curse.maven:gregtech-557242:5519022': enable_gregtech,
+    'curse.maven:bqu-629629:8097689': false,
 
     // (Optional) Dependencies needed by other Mods, thus letting them always on
     'com.cleanroommc:configanytime:3.0': true,
@@ -64,12 +97,33 @@ dependencies {
     vanilla_minecraft("com.google.code.gson:gson:${gsonVersion}")
     forgePatchesEmbedded("com.google.code.gson:gson:${gsonVersion}")
 
+    for (entry in lwjgl3Bindings) {
+        def bName = entry[0]
+        def hasNatives = entry[1]
+        def artifact = bName.isEmpty() ? "lwjgl" : "lwjgl-${bName}"
+        def gav = "org.lwjgl:${artifact}:${lwjglVersion}"
+        lwjgl3Classpath(gav)
+        allOfLwjgl3(gav)
+        if (bName in ["sdl", "spng"]) {
+            patchedMinecraft(gav)
+        }
+        if (hasNatives) {
+            lwjgl3Classpath("${gav}:${lwjgl3Natives}")
+            if (bName in ["sdl", "spng"]) {
+                patchedMinecraft("${gav}:${lwjgl3Natives}")
+            }
+            for (plat in supportedNativePlatforms) {
+                allOfLwjgl3("${gav}:natives-${plat}")
+            }
+        }
+    }
+
     utilImplementation("org.ow2.asm:asm:${asmVersion}")
     utilImplementation("org.ow2.asm:asm-tree:${asmVersion}")
-    utilImplementation("org.apache.commons:commons-lang3:3.14.0")
-    utilImplementation("commons-io:commons-io:2.11.0")
+    utilImplementation("org.apache.commons:commons-lang3:3.17.0")
+    utilImplementation("commons-io:commons-io:2.18.0")
     utilImplementation("commons-collections:commons-collections:3.2.2")
-    utilImplementation("com.google.guava:guava:31.1-jre")
+    utilImplementation("com.google.guava:guava:33.4.0-jre")
 
     hotswapCompileOnly("org.hotswapagent:hotswap-agent-core:1.4.1")
     hotswapCompileOnly("com.gtnewhorizons.retrofuturabootstrap:RetroFuturaBootstrap:${rfbVersion}")
@@ -80,13 +134,22 @@ dependencies {
     forgePatchesEmbeddedRecompile("org.ow2.asm:asm-analysis:${asmVersion}")
     forgePatchesEmbeddedRecompile("org.ow2.asm:asm-util:${asmVersion}")
 
-    forgePatchesEmbedded("org.apache.commons:commons-lang3:3.14.0")
-    forgePatchesEmbedded("org.apache.commons:commons-compress:1.26.2")
-    forgePatchesEmbedded("commons-io:commons-io:2.15.1")
+    forgePatchesEmbedded("org.apache.commons:commons-lang3:3.17.0")
+    forgePatchesEmbedded("org.apache.commons:commons-compress:1.27.1")
+    forgePatchesEmbedded("commons-io:commons-io:2.18.0")
 
     forgePatchesEmbedded("org.mvel:mvel2:2.5.2.Final")
 
-    compileOnly("org.jetbrains:annotations:24.1.0")
+    compileOnly("org.jetbrains:annotations:26.0.1")
+
+    // Transitive MixinBooter 11.17 dependencies (build.gradle adds mixinProviderSpec with transitive = false)
+    compileOnly("com.cleanroommc:cleanmix:0.7.2")
+    annotationProcessor("com.cleanroommc:cleanmix:0.7.2")
+    compileOnly("com.cleanroommc:mixinextras-common:0.5.5")
+    annotationProcessor("com.cleanroommc:mixinextras-common:0.5.5")
+
+    // OpenComputers compileOnly for OcInputBuffer early mixin (remap = false)
+    compileOnly("curse.maven:opencomputers-223008:6608365")
 
     // Allow using Unsafe with newer javac versions
     compileOnly('me.eigenraven.java8unsupported:java-8-unsupported-shim:1.0.0')
@@ -97,11 +160,11 @@ dependencies {
     forgePatchesEmbedded("com.sun.xml.bind:jaxb-impl:3.0.2")
     forgePatchesEmbedded("org.openjdk.nashorn:nashorn-core:15.4")
 
-    //Needed by Fluidlogged API
+    // Needed by Fluidlogged API
     forgePatchesEmbedded("org.glassfish.corba:glassfish-corba-orb:5.0.0")
     forgePatchesEmbedded("jakarta.xml.ws:jakarta.xml.ws-api:4.0.2")
 
-    //Needed by LP
+    // Needed by LP
     shadowImplementation("org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.7.10")
 
     shadowImplementation("com.github.weisj:darklaf-core:3.0.2")

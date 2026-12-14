@@ -26,23 +26,25 @@ public class LPTransformer implements RfbClassTransformer {
         return className.equals("logisticspipes.asm.td.ClassRenderDuctItemsHandler");
     }
 
-    // LP crashes the game specifically if a method from TD does not have a specific checksum,
-    // since this is different, we set the boolean to false so it won't do that
     @Override
-    public void transformClass(@NotNull ExtensibleClassLoader classLoader, @NotNull Context context,
+    public boolean transformClassIfNeeded(@NotNull ExtensibleClassLoader classLoader, @NotNull Context context,
         @Nullable Manifest manifest, @NotNull String className, @NotNull ClassNodeHandle classNode) {
         ClassNode node = classNode.getNode();
+        boolean modified = false;
         if (node != null) {
             for (MethodNode methodNode : node.methods) {
                 if (methodNode.name.equals("handleRenderDuctItemsClass")) {
                     for (AbstractInsnNode abstractInsnNode : methodNode.instructions) {
-                        if (abstractInsnNode instanceof InsnNode insnNode && insnNode.getOpcode() == Opcodes.ICONST_1) {
+                        if (abstractInsnNode instanceof InsnNode insnNode
+                            && insnNode.getOpcode() == Opcodes.ICONST_1) {
                             methodNode.instructions.set(insnNode, new InsnNode(Opcodes.ICONST_0));
+                            modified = true;
                             break;
                         }
                     }
                 }
             }
         }
+        return modified;
     }
 }

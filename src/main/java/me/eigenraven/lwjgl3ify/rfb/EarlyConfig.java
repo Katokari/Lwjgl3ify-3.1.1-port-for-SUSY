@@ -29,27 +29,24 @@ public class EarlyConfig {
         // Not in EnumHelper but relied on by Forge anyway
         "net.minecraft.world.DimensionType",
 
-        // GTCEu
+        // GTCEu & Supersymmetry
         "net.minecraft.util.BlockRenderLayer", "net.minecraft.util.EnumBlockRenderType",
+        "gregtech.common.terminal.hardware.DeviceHardware$DEVICE",
+        "me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass",
+        "me.superckl.api.superscript.ApplicationStage", "appeng.core.sync.GuiBridge",
 
         // Wizardry
         "net.minecraft.util.SoundCategory",
 
-        // Dark Utilities + Actually Additions
-        "net.minecraft.tileentity.BannerPattern",
+        // Dark Utilities + Actually Additions + Quark
+        "net.minecraft.tileentity.BannerPattern", "net.minecraft.block.BlockChest$Type",
 
-        // Extra Utilities
+        // Extra Utilities / Tinkers Construct
         "net.minecraftforge.common.EnumPlantType",
 
-        // Nomilabs
+        // Nomilabs / ArchitectureCraft
         "com.elytradev.architecture.common.shape.EnumShape", "com.projecturanus.betterp2p.item.BetterMemoryCardModes",
         "com.projecturanus.betterp2p.client.gui.Filter",
-
-        // Quark
-        "net.minecraft.block.BlockChest$Type",
-
-        // Tinkers Construct
-        "net.minecraftforge.common.EnumPlantType",
 
         // JAOPCA
         "thelm.jaopca.api.EnumEntryType",
@@ -57,17 +54,15 @@ public class EarlyConfig {
         // Twilight Forest
         "net.minecraft.client.audio.MusicTicker$MusicType",
 
-        // Forestry
+        // Forestry / TerrainGen
         "net.minecraftforge.event.terraingen.PopulateChunkEvent$Populate$EventType",
         "net.minecraftforge.event.terraingen.InitMapGenEvent$EventType",
         "net.minecraftforge.event.terraingen.OreGenEvent$GenerateMinable$EventType",
         "net.minecraftforge.event.terraingen.DecorateBiomeEvent$Decorate$EventType",
+        "net.minecraftforge.common.BiomeDictionary$Type",
 
-        // MIA
-        "com.buuz135.industrial.tile.misc.FrosterTile$FrosterResult",
-        // Bewitchment
-        "thaumcraft.api.golems.EnumGolemTrait",
-        // Gravisuite
+        // MIA / Bewitchment / Gravisuite
+        "com.buuz135.industrial.tile.misc.FrosterTile$FrosterResult", "thaumcraft.api.golems.EnumGolemTrait",
         "ic2.core.util.Keyboard$Key", };
 
     public static final Set<String> EXTENSIBLE_ENUMS = new HashSet<>(Arrays.asList(DEFAULT_EXTENSIBLE_ENUMS));
@@ -101,8 +96,9 @@ public class EarlyConfig {
                 if (Objects.nonNull(parsedConfig)) {
                     cfg = parsedConfig;
                 }
-            } catch (IOException e) {
-                throw new RuntimeException(e);
+            } catch (Exception e) {
+                org.apache.logging.log4j.LogManager.getLogger("lwjgl3ify")
+                    .warn("Failed to parse lwjgl3ify-early.json, regenerating defaults", e);
             }
         }
 

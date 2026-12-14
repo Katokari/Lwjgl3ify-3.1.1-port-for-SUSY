@@ -1934,7 +1934,7 @@
             "type": "log4j2-xml"
         }
     },
-    "mainClass": "com.gtnewhorizons.retrofuturabootstrap.Main",
+    "mainClass": "com.gtnewhorizons.retrofuturabootstrap.MainStartOnFirstThread",
     "minimumLauncherVersion": 21,
     "releaseTime": "@time@",
     "time": "@time@",

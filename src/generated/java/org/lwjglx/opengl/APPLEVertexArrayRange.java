@@ -1,4 +1,4 @@
-package org.lwjgl.opengl;
+package org.lwjglx.opengl;
 
 public class APPLEVertexArrayRange {
 
@@ -12,16 +12,16 @@ public class APPLEVertexArrayRange {
     public static final int GL_VERTEX_ARRAY_RANGE_POINTER_APPLE = (int) 34081;
     public static final int GL_VERTEX_ARRAY_STORAGE_HINT_APPLE = (int) 34079;
 
-    public static void glFlushVertexArrayRangeAPPLE(java.nio.ByteBuffer arg0) {
-        throw new UnsupportedOperationException();
+    public static void glFlushVertexArrayRangeAPPLE(java.nio.ByteBuffer pointer) {
+        org.lwjgl.opengl.APPLEVertexArrayRange.glFlushVertexArrayRangeAPPLE(pointer);
     }
 
-    public static void glVertexArrayParameteriAPPLE(int arg0, int arg1) {
-        throw new UnsupportedOperationException();
+    public static void glVertexArrayParameteriAPPLE(int pname, int param) {
+        org.lwjgl.opengl.APPLEVertexArrayRange.glVertexArrayParameteriAPPLE(pname, param);
     }
 
-    public static void glVertexArrayRangeAPPLE(java.nio.ByteBuffer arg0) {
-        throw new UnsupportedOperationException();
+    public static void glVertexArrayRangeAPPLE(java.nio.ByteBuffer pointer) {
+        org.lwjgl.opengl.APPLEVertexArrayRange.glVertexArrayRangeAPPLE(pointer);
     }
 
 }

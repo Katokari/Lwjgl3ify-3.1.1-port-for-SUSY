@@ -27,19 +27,20 @@ public class ZenUtilsTransformer implements RfbClassTransformer {
         return className.equals("youyihj.zenutils.Reference");
     }
 
-    // ZenUtils checks in a variable if it's cleanroom by checking the java version, causing a crash, thus we remove
-    // final and set the variable later to false
     @Override
-    public void transformClass(@NotNull ExtensibleClassLoader classLoader, @NotNull Context context,
+    public boolean transformClassIfNeeded(@NotNull ExtensibleClassLoader classLoader, @NotNull Context context,
         @Nullable Manifest manifest, @NotNull String className, @NotNull ClassNodeHandle classNode) {
         ClassNode node = classNode.getNode();
+        boolean modified = false;
         if (node != null) {
             for (FieldNode field : node.fields) {
                 if (field.name.equals("IS_CLEANROOM")) {
-                    field.access &= ~Opcodes.ACC_FINAL; // Remove Final
+                    field.access &= ~Opcodes.ACC_FINAL;
+                    modified = true;
                     break;
                 }
             }
         }
+        return modified;
     }
 }

@@ -26,12 +26,11 @@ public class LadyLibTransformer implements RfbClassTransformer {
         return className.equals("ladylib.registration.internal.AutoRegistrar");
     }
 
-    // Ladylib checks if fields are final that use their annotation, but we unfinalize all ObjectHolder, so we just
-    // return true
     @Override
-    public void transformClass(@NotNull ExtensibleClassLoader classLoader, @NotNull Context context,
+    public boolean transformClassIfNeeded(@NotNull ExtensibleClassLoader classLoader, @NotNull Context context,
         @Nullable Manifest manifest, @NotNull String className, @NotNull ClassNodeHandle classNode) {
         boolean visitedIsFinal = false;
+        boolean modified = false;
         ClassNode node = classNode.getNode();
         if (node != null) {
             for (MethodNode methodNode : node.methods) {
@@ -40,6 +39,7 @@ public class LadyLibTransformer implements RfbClassTransformer {
                         if (visitedIsFinal && abstractInsnNode instanceof InsnNode insnNode
                             && insnNode.getOpcode() == Opcodes.ICONST_0) {
                             methodNode.instructions.set(insnNode, new InsnNode(Opcodes.ICONST_1));
+                            modified = true;
                         }
                         if (abstractInsnNode instanceof MethodInsnNode methodInsnNode
                             && methodInsnNode.name.equals("isFinal")) {
@@ -49,5 +49,6 @@ public class LadyLibTransformer implements RfbClassTransformer {
                 }
             }
         }
+        return modified;
     }
 }

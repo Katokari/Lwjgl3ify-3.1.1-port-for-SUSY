@@ -21,9 +21,13 @@ public class GuiConfigLwjgl3ify extends GuiConfig {
         super(
             parent,
             Lists.newArrayList(
+                new ConfigElement(Config.config.getCategory(Config.CATEGORY_CORE)),
                 new ConfigElement(Config.config.getCategory(Config.CATEGORY_WINDOW)),
                 new ConfigElement(Config.config.getCategory(Config.CATEGORY_INPUT)),
-                new ConfigElement(Config.config.getCategory(Config.CATEGORY_GLCONTEXT))),
+                new ConfigElement(Config.config.getCategory(Config.CATEGORY_GLCONTEXT)),
+                new ConfigElement(Config.config.getCategory(Config.CATEGORY_OPENALCONTEXT)),
+                new ConfigElement(Config.config.getCategory(Config.CATEGORY_MIXIN)),
+                new ConfigElement(Config.config.getCategory(Config.CATEGORY_DEBUG))),
             "lwjgl3ify",
             "config",
             false,
@@ -52,7 +56,7 @@ public class GuiConfigLwjgl3ify extends GuiConfig {
             .bindTexture(TextureMap.LOCATION_BLOCKS_TEXTURE);
         TextureAtlasSprite wool = Minecraft.getMinecraft()
             .getTextureMapBlocks()
-            .getAtlasSprite("minecraft:blocks/wool");
+            .getAtlasSprite("minecraft:blocks/wool_colored_white");
         for (int i = 0; i < 8; i++) {
             while (ypos > height - 64) {
                 ypos -= (height - 64);

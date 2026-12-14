@@ -1,9 +1,12 @@
 package me.eigenraven.lwjgl3ify.core;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 import net.minecraft.launchwrapper.Launch;
 import net.minecraft.launchwrapper.LaunchClassLoader;
+import net.minecraftforge.fml.relauncher.FMLLaunchHandler;
 import net.minecraftforge.fml.relauncher.IFMLLoadingPlugin;
 
 import org.apache.logging.log4j.LogManager;
@@ -58,29 +61,39 @@ public class Lwjgl3ifyCoremod implements IFMLLoadingPlugin, IEarlyMixinLoader {
         return null;
     }
 
+    private static boolean isClassPresent(String name) {
+        try {
+            return Launch.classLoader.getClassBytes(name) != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     @Override
     public List<String> getMixinConfigs() {
-
         List<String> mixins = new ArrayList<>();
         mixins.add("mixins.lwjgl3ify.early.json");
-        // Check if VintageFix is loaded
-        try {
-            Launch.classLoader.findClass("org.embeddedt.vintagefix.core.VintageFixCore");
-            LOGGER.warn("VintageFix loaded! STB texture loading and stitching mixins will NOT be loaded");
-        } catch (ClassNotFoundException e) {
-            // STB replacements for vanilla functions
+        if (!FMLLaunchHandler.side()
+            .isClient()) {
+            return mixins;
+        }
+        if (isClassPresent("li.cil.oc.client.gui.traits.InputBuffer$class")) {
+            LOGGER.info("OpenComputers detected; enabling early OC input buffer mixin");
+            mixins.add("mixins.lwjgl3ify.early.oc.json");
+        }
+        boolean hasConflictingAtlasMod = !Config.MIXIN_STBI_IGNORE_FASTCRAFT
+            && (isClassPresent("org.embeddedt.vintagefix.core.VintageFixCore")
+                || isClassPresent("optifine.OptiFineClassTransformer"));
+        if (hasConflictingAtlasMod) {
+            LOGGER.info("VintageFix or OptiFine detected; skipping STB texture loading and stitching mixins");
+        } else {
             if (Config.MIXIN_STBI_TEXTURE_LOADING) {
                 LOGGER.info("Enabling STB texture loading mixin");
                 mixins.add("mixins.lwjgl3ify.early.stb_tex.json");
-            } else {
-                LOGGER.info("Disabling STB texture loading mixin");
             }
-
             if (Config.MIXIN_STBI_TEXTURE_STITCHING) {
                 LOGGER.info("Enabling STB texture stitching mixin");
                 mixins.add("mixins.lwjgl3ify.early.stb_stitch.json");
-            } else {
-                LOGGER.info("Disabling STB texture stitching mixin");
             }
         }
         return mixins;

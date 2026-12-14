@@ -2,6 +2,7 @@ package me.eigenraven.lwjgl3ify.rfb.transformers;
 
 import static org.objectweb.asm.Opcodes.*;
 
+import java.util.Objects;
 import java.util.jar.Manifest;
 
 import org.apache.logging.log4j.LogManager;
@@ -9,7 +10,13 @@ import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.tree.*;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.InsnList;
+import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.LdcInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
 
 import com.gtnewhorizons.retrofuturabootstrap.api.ClassNodeHandle;
 import com.gtnewhorizons.retrofuturabootstrap.api.ExtensibleClassLoader;
@@ -27,9 +34,10 @@ public class ForgePatchTransformer implements RfbClassTransformer {
     public static final String CLASS_PATCH_MANAGER = "net.minecraftforge.fml.common.patcher.ClassPatchManager";
     public static final String TRACING_PRINT_STREAM = "net.minecraftforge.fml.common.TracingPrintStream";
     public static final String FML_SECURITY_MANAGER = "net.minecraftforge.fml.relauncher.FMLSecurityManager";
+    public static final String PROGRESS_BAR = "net.minecraftforge.fml.common.ProgressManager$ProgressBar";
 
     public static final String[] PATCHED_CLASSES = new String[] { CLASS_PATCH_MANAGER, TRACING_PRINT_STREAM,
-        FML_SECURITY_MANAGER };
+        FML_SECURITY_MANAGER, PROGRESS_BAR };
 
     @Override
     public boolean shouldTransformClass(@NotNull ExtensibleClassLoader classLoader,
@@ -44,21 +52,57 @@ public class ForgePatchTransformer implements RfbClassTransformer {
     }
 
     @Override
-    public void transformClass(@NotNull ExtensibleClassLoader classLoader, @NotNull RfbClassTransformer.Context context,
-        @Nullable Manifest manifest, @NotNull String className, @NotNull ClassNodeHandle classNode) {
+    public boolean transformClassIfNeeded(@NotNull ExtensibleClassLoader classLoader,
+        @NotNull RfbClassTransformer.Context context, @Nullable Manifest manifest, @NotNull String className,
+        @NotNull ClassNodeHandle classNode) {
         if (!classNode.isPresent()) {
-            return;
+            return false;
         }
         switch (className) {
             case CLASS_PATCH_MANAGER -> tfClassPatchManager(classNode);
             case TRACING_PRINT_STREAM -> tfTracingPrintStream(classNode);
             case FML_SECURITY_MANAGER -> tfFmlSecurityManager(classNode);
+            case PROGRESS_BAR -> tfProgressBar(classNode);
+        }
+        return true;
+    }
+
+    private void tfClassPatchManager(@NotNull ClassNodeHandle handle) {
+        final ClassNode node = handle.getNode();
+        if (node == null || node.methods == null) {
+            logger.error("Class patch manager missing class data");
+            return;
+        }
+        for (final MethodNode mn : node.methods) {
+            if (!"setup".equals(mn.name)) {
+                continue;
+            }
+            if (mn.instructions == null || mn.instructions.size() == 0) {
+                logger.error("ClassPatchManager#setup(Side) missing code");
+                return;
+            }
+            for (final AbstractInsnNode insn : mn.instructions) {
+                if (insn.getOpcode() != INVOKEVIRTUAL) {
+                    continue;
+                }
+                if (!(insn instanceof MethodInsnNode minsn)) {
+                    continue;
+                }
+                if (!"java/util/jar/JarInputStream".equals(minsn.owner)) {
+                    continue;
+                }
+                if (!"getNextJarEntry".equals(minsn.name)) {
+                    continue;
+                }
+                minsn.setOpcode(INVOKESTATIC);
+                minsn.owner = "me/eigenraven/lwjgl3ify/redirects/JarInputStream";
+                minsn.name = "getNextJarEntrySafe";
+                minsn.desc = "(Ljava/util/jar/JarInputStream;)Ljava/util/jar/JarEntry;";
+            }
         }
     }
 
     private void tfTracingPrintStream(@NotNull ClassNodeHandle handle) {
-        // Add a close() override that does not close the underlying stream
-        // Pack200 tries to close this stream when loading patches.
         final ClassNode node = handle.getNode();
         if (node == null || node.methods == null) {
             logger.error("Tracing print stream missing class data");
@@ -67,7 +111,6 @@ public class ForgePatchTransformer implements RfbClassTransformer {
         if (node.methods.stream()
             .anyMatch(m -> "close".equals(m.name) && "()V".equals(m.desc))) {
             logger.warn("{} already has a close method", TRACING_PRINT_STREAM);
-            // Someone already added a close method
             return;
         }
         final MethodVisitor mv = node.visitMethod(ACC_PUBLIC, "close", "()V", null, null);
@@ -111,7 +154,6 @@ public class ForgePatchTransformer implements RfbClassTransformer {
     }
 
     private void tfFmlSecurityManager(@NotNull ClassNodeHandle handle) {
-        // Fix an ArrayIndexOutOfBounds exception due to off-by-1 array length checks
         final ClassNode node = handle.getNode();
         if (node == null || node.methods == null) {
             logger.error("FML security manager missing class data");
@@ -127,7 +169,6 @@ public class ForgePatchTransformer implements RfbClassTransformer {
             return;
         }
         final InsnList chkInsns = checkPermission.instructions;
-        // Search for a iconst_A; if_icmple; _; iconst_A+1 pattern and fix it
         final int insns = chkInsns.size();
         int matches = 0;
         for (int i = 0; i < insns - 4; i++) {
@@ -151,40 +192,40 @@ public class ForgePatchTransformer implements RfbClassTransformer {
         }
     }
 
-    private void tfClassPatchManager(@NotNull ClassNodeHandle handle) {
-        // Fix an infinite loop if an EOFException happens
+    private void tfProgressBar(@NotNull ClassNodeHandle handle) {
         final ClassNode node = handle.getNode();
         if (node == null || node.methods == null) {
-            logger.error("Class patch manager missing class data");
+            logger.error("ProgressBar missing class data");
             return;
         }
-        for (final MethodNode mn : node.methods) {
-            if (!"setup".equals(mn.name)) {
-                continue;
-            }
-            if (mn.instructions == null || mn.instructions.size() == 0) {
-                logger.error("ClassPatchManager#setup(Side) missing code");
-                return;
-            }
-            for (final AbstractInsnNode insn : mn.instructions) {
-                if (insn.getOpcode() != INVOKEVIRTUAL) {
-                    continue;
-                }
-                if (!(insn instanceof MethodInsnNode minsn)) {
-                    continue;
-                }
-                if (!"java/util/jar/JarInputStream".equals(minsn.owner)) {
-                    continue;
-                }
-                if (!"getNextJarEntry".equals(minsn.name)) {
-                    continue;
-                }
-                // redirect
-                minsn.setOpcode(INVOKESTATIC);
-                minsn.owner = "me/eigenraven/lwjgl3ify/redirects/JarInputStream";
-                minsn.name = "getNextJarEntrySafe";
-                minsn.desc = "(Ljava/util/jar/JarInputStream;)Ljava/util/jar/JarEntry;";
+        MethodNode mStep = null;
+        for (int i = 0; i < node.methods.size(); i++) {
+            final MethodNode m = node.methods.get(i);
+            if (m.name.equals("step") && m.desc.equals("(Ljava/lang/String;)V")) {
+                mStep = m;
+                break;
             }
         }
+        if (mStep == null || mStep.instructions == null) {
+            logger.warn("Could not find ProgressBar.step(String)V");
+            return;
+        }
+        final InsnList insns = mStep.instructions;
+        AbstractInsnNode retNode = null;
+        for (int i = insns.size() - 1; i >= 0; i--) {
+            final AbstractInsnNode in = insns.get(i);
+            if (in.getOpcode() == RETURN) {
+                retNode = in;
+                break;
+            }
+        }
+        Objects.requireNonNull(retNode);
+        final MethodInsnNode myCall = new MethodInsnNode(
+            INVOKESTATIC,
+            "me/eigenraven/lwjgl3ify/redirects/ProgressBar",
+            "onProgressUpdate",
+            "()V",
+            false);
+        insns.insertBefore(retNode, myCall);
     }
 }
